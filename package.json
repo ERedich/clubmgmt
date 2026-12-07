@@ -1,0 +1,28 @@
+{
+  "name": "vereinsmanager",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "dotenv -e .env -- pnpm --filter @vm/api exec prisma generate",
+    "db:migrate": "dotenv -e .env -- pnpm --filter @vm/api exec prisma migrate dev",
+    "db:seed": "dotenv -e .env -- pnpm --filter @vm/api exec prisma db seed",
+    "db:studio": "dotenv -e .env -- pnpm --filter @vm/api exec prisma studio"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^8.0.0",
+    "turbo": "^2.3.0",
+    "typescript": "^5.6.3"
+  },
+  "pnpm": {
+    "overrides": {
+      "metro": "0.82.5",
+      "metro-cache-key": "0.82.5",
+      "metro-config": "0.82.5",
+      "metro-transform-worker": "0.82.5"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Vereinsmanager",
+    "slug": "vereinsmanager",
+    "scheme": "vereinsmanager",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-router"],
+    "ios": { "bundleIdentifier": "de.example.vereinsmanager" },
+    "android": { "package": "de.example.vereinsmanager" }
+  }
+}

@@ -1,0 +1,499 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Enums ----------
+
+enum MembershipStatus {
+  ACTIVE
+  PASSIVE
+}
+
+enum FunctionLevel {
+  CLUB
+  DIVISION
+  TEAM
+}
+
+enum ScopeType {
+  CLUB
+  DIVISION
+  TEAM
+}
+
+enum ParticipationStatus {
+  OPEN
+  ACCEPTED
+  DECLINED
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+// ---------- Konten, Verein ----------
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  passwordHash String
+  locale       String    @default("de")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  members         Member[]
+  guardianOf      Guardian[]
+  clubAdmins      ClubAdmin[]
+  roleAssignments RoleAssignment[]
+}
+
+model Club {
+  id             String    @id @default(uuid())
+  name           String
+  minorAccountAge Int      @default(12)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  admins         ClubAdmin[]
+  members        Member[]
+  functions      ClubFunction[]
+  divisions      Division[]
+  venues         Venue[]
+  roles          Role[]
+  roleAssignments RoleAssignment[]
+  eventTypes     EventType[]
+  events         Event[]
+}
+
+// Vereins-Admin: ausserhalb des Rollensystems, implizit alle Rechte im Verein
+model ClubAdmin {
+  id        String   @id @default(uuid())
+  clubId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  club Club @relation(fields: [clubId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([clubId, userId])
+}
+
+// ---------- Mitglieder ----------
+
+// Member = Vereinsmitgliedschaft (Stammdaten pro Verein). userId optional (Mitglied ohne Konto).
+model Member {
+  id            String           @id @default(uuid())
+  clubId        String
+  userId        String?
+  firstName     String
+  lastName      String
+  birthDate     DateTime         @db.Date
+  email         String?
+  phone         String?
+  address       String?
+  photoPath     String?
+  status        MembershipStatus @default(ACTIVE)
+  functionId    String?
+  anonymizedAt  DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  deletedAt     DateTime?
+
+  club      Club          @relation(fields: [clubId], references: [id])
+  user      User?         @relation(fields: [userId], references: [id])
+  function  ClubFunction? @relation(fields: [functionId], references: [id])
+
+  guardians            Guardian[]
+  consents             Consent[]
+  divisionMemberships  DivisionMembership[]
+  teamMemberships      TeamMembership[]
+  trainingParticipations TrainingParticipation[]
+  eventParticipations    EventParticipation[]
+
+  @@index([clubId])
+  @@index([userId])
+}
+
+// Erziehungsberechtigter (User) fuer ein Kind (Member)
+model Guardian {
+  id        String   @id @default(uuid())
+  userId    String
+  memberId  String
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([userId, memberId])
+}
+
+model Consent {
+  id              String    @id @default(uuid())
+  memberId        String
+  grantedByUserId String?
+  type            String
+  grantedAt       DateTime  @default(now())
+  revokedAt       DateTime?
+
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@index([memberId])
+}
+
+// Funktion = kosmetisches Label, getrennte Listen je Ebene
+model ClubFunction {
+  id        String        @id @default(uuid())
+  clubId    String
+  level     FunctionLevel
+  name      String
+  deletedAt DateTime?
+
+  club                Club                 @relation(fields: [clubId], references: [id])
+  members             Member[]
+  divisionMemberships DivisionMembership[]
+  teamMemberships     TeamMembership[]
+
+  @@index([clubId, level])
+}
+
+// ---------- Sparten, Teams ----------
+
+model Division {
+  id        String    @id @default(uuid())
+  clubId    String
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  club            Club                 @relation(fields: [clubId], references: [id])
+  teams           Team[]
+  memberships     DivisionMembership[]
+  venues          DivisionVenue[]
+  roleAssignments RoleAssignment[]
+  events          Event[]
+
+  @@index([clubId])
+}
+
+// Invariante (Service): Sparten-Mitgliedschaft setzt Member (= Vereinsmitgliedschaft) voraus.
+// Unique-Index auf aktive Zeilen (deletedAt IS NULL) per Raw-SQL-Migration.
+model DivisionMembership {
+  id         String           @id @default(uuid())
+  divisionId String
+  memberId   String
+  status     MembershipStatus @default(ACTIVE)
+  functionId String?
+  joinedAt   DateTime         @default(now())
+  leftAt     DateTime?
+  deletedAt  DateTime?
+
+  division Division      @relation(fields: [divisionId], references: [id])
+  member   Member        @relation(fields: [memberId], references: [id])
+  function ClubFunction? @relation(fields: [functionId], references: [id])
+
+  @@index([divisionId])
+  @@index([memberId])
+}
+
+model Team {
+  id           String    @id @default(uuid())
+  divisionId   String
+  name         String
+  birthYearFrom Int?
+  birthYearTo   Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
+
+  division        Division         @relation(fields: [divisionId], references: [id])
+  memberships     TeamMembership[]
+  schedules       TrainingSchedule[]
+  trainings       Training[]
+  roleAssignments RoleAssignment[]
+  events          Event[]
+
+  @@index([divisionId])
+}
+
+// Invariante (Service): Team-Mitgliedschaft setzt aktive DivisionMembership voraus.
+// Status wird von der Sparte geerbt (kein eigenes Statusfeld).
+model TeamMembership {
+  id         String    @id @default(uuid())
+  teamId     String
+  memberId   String
+  functionId String?
+  joinedAt   DateTime  @default(now())
+  leftAt     DateTime?
+  deletedAt  DateTime?
+
+  team     Team          @relation(fields: [teamId], references: [id])
+  member   Member        @relation(fields: [memberId], references: [id])
+  function ClubFunction? @relation(fields: [functionId], references: [id])
+
+  @@index([teamId])
+  @@index([memberId])
+}
+
+// ---------- Sportstaetten ----------
+
+model Venue {
+  id        String    @id @default(uuid())
+  clubId    String
+  name      String
+  address   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  club      Club               @relation(fields: [clubId], references: [id])
+  areas     VenueArea[]
+  divisions DivisionVenue[]
+  schedules TrainingSchedule[]
+  trainings Training[]
+  events    Event[]
+
+  @@index([clubId])
+}
+
+model VenueArea {
+  id        String    @id @default(uuid())
+  venueId   String
+  name      String
+  deletedAt DateTime?
+
+  venue     Venue              @relation(fields: [venueId], references: [id])
+  divisions DivisionVenue[]
+  schedules TrainingSchedule[]
+  trainings Training[]
+  events    Event[]
+
+  @@index([venueId])
+}
+
+// Zuweisung Sparte -> ganze Anlage (venueId) ODER einzelner Bereich (venueAreaId).
+// Genau eines von beiden gesetzt (CHECK-Constraint per Raw-SQL-Migration).
+model DivisionVenue {
+  id          String  @id @default(uuid())
+  divisionId  String
+  venueId     String?
+  venueAreaId String?
+
+  division  Division   @relation(fields: [divisionId], references: [id])
+  venue     Venue?     @relation(fields: [venueId], references: [id])
+  venueArea VenueArea? @relation(fields: [venueAreaId], references: [id])
+
+  @@index([divisionId])
+}
+
+// ---------- Rollen und Rechte ----------
+
+model RoleTemplate {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  permissions RoleTemplatePermission[]
+}
+
+model RoleTemplatePermission {
+  id         String @id @default(uuid())
+  templateId String
+  permission String
+
+  template RoleTemplate @relation(fields: [templateId], references: [id])
+
+  @@unique([templateId, permission])
+}
+
+model Role {
+  id        String    @id @default(uuid())
+  clubId    String
+  name      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  club        Club             @relation(fields: [clubId], references: [id])
+  permissions RolePermission[]
+  assignments RoleAssignment[]
+
+  @@index([clubId])
+}
+
+model RolePermission {
+  id         String @id @default(uuid())
+  roleId     String
+  permission String
+
+  role Role @relation(fields: [roleId], references: [id])
+
+  @@unique([roleId, permission])
+}
+
+model RoleAssignment {
+  id         String    @id @default(uuid())
+  userId     String
+  roleId     String
+  clubId     String
+  scope      ScopeType
+  divisionId String?
+  teamId     String?
+  createdAt  DateTime  @default(now())
+  deletedAt  DateTime?
+
+  user     User      @relation(fields: [userId], references: [id])
+  role     Role      @relation(fields: [roleId], references: [id])
+  club     Club      @relation(fields: [clubId], references: [id])
+  division Division? @relation(fields: [divisionId], references: [id])
+  team     Team?     @relation(fields: [teamId], references: [id])
+
+  @@index([userId, clubId])
+}
+
+// ---------- Trainings ----------
+
+model TrainingSchedule {
+  id          String    @id @default(uuid())
+  teamId      String
+  venueId     String?
+  venueAreaId String?
+  weekday     Int       // 1 = Montag ... 7 = Sonntag
+  startTime   String    // "HH:mm"
+  endTime     String    // "HH:mm"
+  validFrom   DateTime  @db.Date
+  validTo     DateTime? @db.Date
+  deletedAt   DateTime?
+
+  team      Team       @relation(fields: [teamId], references: [id])
+  venue     Venue?     @relation(fields: [venueId], references: [id])
+  venueArea VenueArea? @relation(fields: [venueAreaId], references: [id])
+  trainings Training[]
+
+  @@index([teamId])
+}
+
+model Training {
+  id           String    @id @default(uuid())
+  teamId       String
+  scheduleId   String?
+  startsAt     DateTime
+  endsAt       DateTime
+  venueId      String?
+  venueAreaId  String?
+  isException  Boolean   @default(false)
+  cancelled    Boolean   @default(false)
+  cancelReason String?
+  deletedAt    DateTime?
+
+  team          Team                    @relation(fields: [teamId], references: [id])
+  schedule      TrainingSchedule?       @relation(fields: [scheduleId], references: [id])
+  venue         Venue?                  @relation(fields: [venueId], references: [id])
+  venueArea     VenueArea?              @relation(fields: [venueAreaId], references: [id])
+  participations TrainingParticipation[]
+
+  @@index([teamId, startsAt])
+}
+
+// Absage erfordert Kommentar (Service-Validierung). Passive Mitglieder erscheinen nicht.
+model TrainingParticipation {
+  id                String              @id @default(uuid())
+  trainingId        String
+  memberId          String
+  status            ParticipationStatus @default(OPEN)
+  comment           String?
+  respondedAt       DateTime?
+  respondedByUserId String?
+
+  training Training @relation(fields: [trainingId], references: [id])
+  member   Member   @relation(fields: [memberId], references: [id])
+
+  @@unique([trainingId, memberId])
+}
+
+// ---------- Events ----------
+
+model EventType {
+  id        String    @id @default(uuid())
+  clubId    String
+  name      String
+  deletedAt DateTime?
+
+  club   Club    @relation(fields: [clubId], references: [id])
+  events Event[]
+
+  @@index([clubId])
+}
+
+model Event {
+  id                   String    @id @default(uuid())
+  clubId               String
+  divisionId           String?
+  teamId               String?
+  typeId               String
+  title                String
+  startsAt             DateTime
+  endsAt               DateTime
+  venueId              String?
+  venueAreaId          String?
+  locationText         String?
+  locationAddress      String?
+  opponent             String?
+  result               String?
+  registrationDeadline DateTime?
+  minParticipants      Int?
+  meetingPoint         String?
+  meetingTime          DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  deletedAt            DateTime?
+
+  club      Club        @relation(fields: [clubId], references: [id])
+  division  Division?   @relation(fields: [divisionId], references: [id])
+  team      Team?       @relation(fields: [teamId], references: [id])
+  type      EventType   @relation(fields: [typeId], references: [id])
+  venue     Venue?      @relation(fields: [venueId], references: [id])
+  venueArea VenueArea?  @relation(fields: [venueAreaId], references: [id])
+  participations EventParticipation[]
+
+  @@index([clubId, startsAt])
+}
+
+model EventParticipation {
+  id                String              @id @default(uuid())
+  eventId           String
+  memberId          String
+  status            ParticipationStatus @default(OPEN)
+  comment           String?
+  respondedAt       DateTime?
+  respondedByUserId String?
+
+  event  Event  @relation(fields: [eventId], references: [id])
+  member Member @relation(fields: [memberId], references: [id])
+
+  @@unique([eventId, memberId])
+}
+
+// ---------- Audit ----------
+
+// Bewusst ohne Relationen (ueberlebt Soft-Deletes und Anonymisierung muss Diffs bereinigen)
+model AuditLog {
+  id          String      @id @default(uuid())
+  clubId      String?
+  actorUserId String?
+  entity      String
+  entityId    String
+  action      AuditAction
+  changes     Json?
+  createdAt   DateTime    @default(now())
+
+  @@index([clubId, createdAt])
+  @@index([entity, entityId])
+}

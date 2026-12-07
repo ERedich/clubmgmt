@@ -1,0 +1,36 @@
+{
+  "name": "@vm/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "dev": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@vm/api-client": "workspace:*",
+    "@vm/shared": "workspace:*",
+    "@vm/ui": "workspace:*",
+    "expo": "~53.0.0",
+    "expo-constants": "~17.1.0",
+    "expo-linking": "~7.1.0",
+    "expo-router": "~5.0.0",
+    "expo-secure-store": "^58.0.3",
+    "expo-status-bar": "~2.2.0",
+    "i18next": "^24.0.0",
+    "query-string": "7",
+    "react": "19.0.0",
+    "react-i18next": "^15.0.0",
+    "react-native": "0.79.2",
+    "react-native-safe-area-context": "5.4.0",
+    "react-native-screens": "~4.10.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.0",
+    "@types/react": "~19.0.10",
+    "typescript": "^5.6.3"
+  }
+}
